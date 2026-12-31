@@ -1,0 +1,2 @@
+-keep class com.vinodbala.callmanager.data.db.** { *; }
+-keep class com.vinodbala.callmanager.service.** { *; }
