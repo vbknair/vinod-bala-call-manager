@@ -46,7 +46,7 @@ class ProfileScheduleResolverTest {
             }
         }
 
-        // At 15:00 -> outside HOME (18:00-22:00) -> must revert to WORK
+        // At Thursday 15:00 -> outside HOME (18:00-22:00), within WORK (09:00-18:00)
         val afternoon = ZonedDateTime.of(2026, 12, 31, 15, 0, 0, 0, zone)
         val resolvedAfternoon = ProfileScheduleResolver.resolve(
             prefsState = AppPrefsState(masterEnabled = true, autoScheduleEnabled = true),
@@ -54,7 +54,7 @@ class ProfileScheduleResolverTest {
             now = afternoon
         )
         assertEquals(ProfileType.WORK, resolvedAfternoon.activeProfile)
-        assertEquals(ProfileSource.AUTO_FALLBACK_WORK, resolvedAfternoon.source)
+        assertEquals(ProfileSource.SCHEDULED, resolvedAfternoon.source)
         assertNotNull(resolvedAfternoon.nextTransition)
         assertEquals(ProfileType.HOME, resolvedAfternoon.nextTransition?.targetProfile)
         assertEquals(18, resolvedAfternoon.nextTransition?.transitionTime?.hour)
@@ -70,6 +70,16 @@ class ProfileScheduleResolverTest {
         assertEquals(ProfileSource.SCHEDULED, resolvedEvening.source)
         assertEquals(ProfileType.WORK, resolvedEvening.nextTransition?.targetProfile)
         assertEquals(22, resolvedEvening.nextTransition?.transitionTime?.hour)
+
+        // At 22:15 -> outside both WORK (09:00-18:00) and HOME (18:00-22:00) -> AUTO_FALLBACK_WORK
+        val lateNight = ZonedDateTime.of(2026, 12, 31, 22, 15, 0, 0, zone)
+        val resolvedLate = ProfileScheduleResolver.resolve(
+            prefsState = AppPrefsState(masterEnabled = true, autoScheduleEnabled = true),
+            profiles = profiles,
+            now = lateNight
+        )
+        assertEquals(ProfileType.WORK, resolvedLate.activeProfile)
+        assertEquals(ProfileSource.AUTO_FALLBACK_WORK, resolvedLate.source)
     }
 
     @Test
