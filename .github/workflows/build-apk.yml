@@ -34,10 +34,22 @@ jobs:
           gradle-version: '8.8'
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          gradle testDebugUnitTest --no-daemon 2>&1 | tee /tmp/gradle.log
 
       - name: Assemble Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee -a /tmp/gradle.log
+
+      - name: Post failure log summary if build failed
+        if: failure() && hashFiles('/tmp/gradle.log') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(printf '### Build Failure Tail\n```\n%s\n```' "$(tail -n 120 /tmp/gradle.log)")
+          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -f body="$BODY"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
