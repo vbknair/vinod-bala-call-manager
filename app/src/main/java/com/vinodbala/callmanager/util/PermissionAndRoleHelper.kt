@@ -115,7 +115,7 @@ object PermissionAndRoleHelper {
     }
 
     fun createBatteryOptimizationIntent(context: Context): Intent {
-        return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMATIONS).apply {
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
     }
