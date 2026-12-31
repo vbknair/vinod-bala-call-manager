@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class AppPrefsState(
     val masterEnabled: Boolean = true,
     val autoScheduleEnabled: Boolean = true,
-    val manualOverrideProfile: ProfileType? = null
+    val manualOverrideProfile: ProfileType? = null,
+    val speakerAssistForVoiceNotes: Boolean = true
 )
 
 class AppPreferences(context: Context) {
@@ -25,6 +26,7 @@ class AppPreferences(context: Context) {
     private fun readState(): AppPrefsState {
         val master = prefs.getBoolean(KEY_MASTER_ENABLED, true)
         val autoSchedule = prefs.getBoolean(KEY_AUTO_SCHEDULE, true)
+        val speakerAssist = prefs.getBoolean(KEY_SPEAKER_ASSIST_VOICE_NOTE, true)
         val manualStr = prefs.getString(KEY_MANUAL_PROFILE, null)
         val manualProfile = manualStr?.let { name ->
             ProfileType.entries.firstOrNull { it.name == name }
@@ -32,7 +34,8 @@ class AppPreferences(context: Context) {
         return AppPrefsState(
             masterEnabled = master,
             autoScheduleEnabled = autoSchedule,
-            manualOverrideProfile = manualProfile
+            manualOverrideProfile = manualProfile,
+            speakerAssistForVoiceNotes = speakerAssist
         )
     }
 
@@ -47,7 +50,6 @@ class AppPreferences(context: Context) {
         prefs.edit().apply {
             putBoolean(KEY_AUTO_SCHEDULE, enabled)
             if (enabled) {
-                // When returning to Auto-Schedule, clear manual override so schedule & WORK fallback take over
                 remove(KEY_MANUAL_PROFILE)
             }
         }.apply()
@@ -67,10 +69,16 @@ class AppPreferences(context: Context) {
         _state.value = readState()
     }
 
+    fun setSpeakerAssistForVoiceNotes(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SPEAKER_ASSIST_VOICE_NOTE, enabled).apply()
+        _state.value = readState()
+    }
+
     companion object {
         private const val PREFS_NAME = "vinodbala_call_manager_prefs"
         private const val KEY_MASTER_ENABLED = "master_enabled"
         private const val KEY_AUTO_SCHEDULE = "auto_schedule_enabled"
         private const val KEY_MANUAL_PROFILE = "manual_profile"
+        private const val KEY_SPEAKER_ASSIST_VOICE_NOTE = "speaker_assist_voice_note"
     }
 }

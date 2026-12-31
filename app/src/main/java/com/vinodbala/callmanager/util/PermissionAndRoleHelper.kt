@@ -16,6 +16,8 @@ data class CapabilityStatus(
     val hasCallScreeningRole: Boolean,
     val hasDefaultDialerRole: Boolean,
     val hasReadContacts: Boolean,
+    val hasCallPhone: Boolean,
+    val hasReadCallLog: Boolean,
     val hasRecordAudio: Boolean,
     val hasReadPhoneState: Boolean,
     val hasAnswerPhoneCalls: Boolean,
@@ -26,8 +28,8 @@ data class CapabilityStatus(
     val coreScreeningReady: Boolean
         get() = hasCallScreeningRole && hasReadContacts
 
-    val fullVoicemailInjectionReady: Boolean
-        get() = hasCallScreeningRole && hasDefaultDialerRole && hasReadContacts && hasRecordAudio
+    val fullDialerAndVoiceNoteReady: Boolean
+        get() = hasCallScreeningRole && hasDefaultDialerRole && hasReadContacts && hasCallPhone && hasRecordAudio
 }
 
 object PermissionAndRoleHelper {
@@ -40,31 +42,15 @@ object PermissionAndRoleHelper {
         val hasScreeningRole = roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
         val hasDialerRole = roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 
-        val hasContacts = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val hasAudio = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val hasPhoneState = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_PHONE_STATE
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val hasAnswerCalls = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ANSWER_PHONE_CALLS
-        ) == PackageManager.PERMISSION_GRANTED
+        val hasContacts = hasPerm(context, Manifest.permission.READ_CONTACTS)
+        val hasCallPhone = hasPerm(context, Manifest.permission.CALL_PHONE)
+        val hasCallLog = hasPerm(context, Manifest.permission.READ_CALL_LOG)
+        val hasAudio = hasPerm(context, Manifest.permission.RECORD_AUDIO)
+        val hasPhoneState = hasPerm(context, Manifest.permission.READ_PHONE_STATE)
+        val hasAnswerCalls = hasPerm(context, Manifest.permission.ANSWER_PHONE_CALLS)
 
         val hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+            hasPerm(context, Manifest.permission.POST_NOTIFICATIONS)
         } else {
             true
         }
@@ -81,6 +67,8 @@ object PermissionAndRoleHelper {
             hasCallScreeningRole = hasScreeningRole,
             hasDefaultDialerRole = hasDialerRole,
             hasReadContacts = hasContacts,
+            hasCallPhone = hasCallPhone,
+            hasReadCallLog = hasCallLog,
             hasRecordAudio = hasAudio,
             hasReadPhoneState = hasPhoneState,
             hasAnswerPhoneCalls = hasAnswerCalls,
@@ -88,6 +76,10 @@ object PermissionAndRoleHelper {
             canScheduleExactAlarms = canExactAlarm,
             isIgnoringBatteryOptimizations = ignoringBattery
         )
+    }
+
+    private fun hasPerm(context: Context, permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
     fun createCallScreeningRoleIntent(context: Context): Intent? {
@@ -108,6 +100,10 @@ object PermissionAndRoleHelper {
         }
     }
 
+    fun createDefaultAppsSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+    }
+
     fun createExactAlarmSettingsIntent(context: Context): Intent? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
@@ -119,7 +115,7 @@ object PermissionAndRoleHelper {
     }
 
     fun createBatteryOptimizationIntent(context: Context): Intent {
-        return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
     }
@@ -127,6 +123,8 @@ object PermissionAndRoleHelper {
     fun requiredRuntimePermissions(): Array<String> {
         val list = mutableListOf(
             Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CALL_LOG,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.ANSWER_PHONE_CALLS

@@ -16,6 +16,22 @@ data class DeviceContact(
     val normalizedNumber: String
 )
 
+enum class RecentCallDirection {
+    INCOMING,
+    OUTGOING,
+    MISSED,
+    REJECTED
+}
+
+data class RecentCallEntry(
+    val id: Long,
+    val number: String,
+    val cachedName: String?,
+    val direction: RecentCallDirection,
+    val timestampMs: Long,
+    val durationSeconds: Long
+)
+
 enum class ContactsLoadStatus {
     READY_WITH_GROUPS,
     GROUPS_RESTRICTED_OR_EMPTY_FALLBACK,

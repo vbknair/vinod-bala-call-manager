@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.CallLog
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import com.vinodbala.callmanager.data.db.GroupMemberEntity
@@ -12,6 +13,8 @@ import com.vinodbala.callmanager.model.ContactsLoadStatus
 import com.vinodbala.callmanager.model.ContactsSnapshot
 import com.vinodbala.callmanager.model.DeviceContact
 import com.vinodbala.callmanager.model.DeviceContactGroup
+import com.vinodbala.callmanager.model.RecentCallDirection
+import com.vinodbala.callmanager.model.RecentCallEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,6 +30,71 @@ class ContactsRepository(private val context: Context) {
             context,
             Manifest.permission.READ_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasReadCallLogPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    suspend fun loadRecentCallLog(limit: Int = 60): List<RecentCallEntry> = withContext(Dispatchers.IO) {
+        if (!hasReadCallLogPermission()) return@withContext emptyList()
+        val resolver = context.contentResolver
+        val entries = mutableListOf<RecentCallEntry>()
+        val projection = arrayOf(
+            CallLog.Calls._ID,
+            CallLog.Calls.NUMBER,
+            CallLog.Calls.CACHED_NAME,
+            CallLog.Calls.TYPE,
+            CallLog.Calls.DATE,
+            CallLog.Calls.DURATION
+        )
+        runCatching {
+            resolver.query(
+                CallLog.Calls.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(CallLog.Calls._ID)
+                val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+                val durIdx = cursor.getColumnIndex(CallLog.Calls.DURATION)
+
+                while (cursor.moveToNext() && entries.size < limit) {
+                    val id = if (idIdx >= 0) cursor.getLong(idIdx) else entries.size.toLong()
+                    val number = if (numIdx >= 0) cursor.getString(numIdx).orEmpty() else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    val rawType = if (typeIdx >= 0) cursor.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
+                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
+                    val duration = if (durIdx >= 0) cursor.getLong(durIdx) else 0L
+
+                    val direction = when (rawType) {
+                        CallLog.Calls.OUTGOING_TYPE -> RecentCallDirection.OUTGOING
+                        CallLog.Calls.MISSED_TYPE -> RecentCallDirection.MISSED
+                        CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> RecentCallDirection.REJECTED
+                        else -> RecentCallDirection.INCOMING
+                    }
+
+                    entries.add(
+                        RecentCallEntry(
+                            id = id,
+                            number = number.ifBlank { "Private / Unknown" },
+                            cachedName = name?.takeIf { it.isNotBlank() },
+                            direction = direction,
+                            timestampMs = date,
+                            durationSeconds = duration
+                        )
+                    )
+                }
+            }
+        }
+        entries
     }
 
     suspend fun loadContactsSnapshot(): ContactsSnapshot = withContext(Dispatchers.IO) {

@@ -64,6 +64,7 @@ fun DashboardScreen(
     onSelectManualProfile: (ProfileType) -> Unit,
     onRequestScreeningRole: () -> Unit,
     onRequestDialerRole: () -> Unit,
+    onOpenDefaultAppsSettings: () -> Unit,
     onRequestRuntimePermissions: () -> Unit,
     onRequestExactAlarm: () -> Unit,
     onRequestBatteryUnrestricted: () -> Unit,
@@ -301,16 +302,18 @@ fun DashboardScreen(
                         onAction = onRequestScreeningRole
                     )
                     CapabilityRow(
-                        label = "Runtime Permissions (Contacts, Mic, Phone, Alerts)",
-                        granted = cap.hasReadContacts && cap.hasRecordAudio && cap.hasReadPhoneState,
+                        label = "Runtime Permissions (Contacts, Phone, Call Log, Mic)",
+                        granted = cap.hasReadContacts && cap.hasCallPhone && cap.hasRecordAudio && cap.hasReadPhoneState,
                         actionLabel = "Allow",
                         onAction = onRequestRuntimePermissions
                     )
                     CapabilityRow(
-                        label = "Default Phone Role (Voice Note Audio + 2-Min Voicemail)",
+                        label = "Default Phone Role (Built-in Dialer + Voice Note + 2-Min Voicemail)",
                         granted = cap.hasDefaultDialerRole,
                         actionLabel = "Set Dialer",
-                        onAction = onRequestDialerRole
+                        onAction = onRequestDialerRole,
+                        grantedActionLabel = "Switch App",
+                        onGrantedAction = onOpenDefaultAppsSettings
                     )
                     CapabilityRow(
                         label = "Exact Alarm Transitions (One UI Schedule Accuracy)",
@@ -483,7 +486,9 @@ private fun CapabilityRow(
     label: String,
     granted: Boolean,
     actionLabel: String,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    grantedActionLabel: String? = null,
+    onGrantedAction: (() -> Unit)? = null
 ) {
     Column {
         Row(
@@ -516,6 +521,14 @@ private fun CapabilityRow(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(actionLabel, style = MaterialTheme.typography.labelSmall)
+                }
+            } else if (grantedActionLabel != null && onGrantedAction != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onGrantedAction,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(grantedActionLabel, style = MaterialTheme.typography.labelSmall)
                 }
             } else {
                 AssistChip(

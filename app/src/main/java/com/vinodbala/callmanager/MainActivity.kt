@@ -1,5 +1,6 @@
 package com.vinodbala.callmanager
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Voicemail
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -57,6 +61,7 @@ import com.vinodbala.callmanager.service.CallManagerInCallService
 import com.vinodbala.callmanager.ui.CallManagerViewModel
 import com.vinodbala.callmanager.ui.screens.BlacklistScreen
 import com.vinodbala.callmanager.ui.screens.DashboardScreen
+import com.vinodbala.callmanager.ui.screens.DialerScreen
 import com.vinodbala.callmanager.ui.screens.MasterControlTopBar
 import com.vinodbala.callmanager.ui.screens.OneUiArchitectureGuideDialog
 import com.vinodbala.callmanager.ui.screens.ProfilesScreen
@@ -69,30 +74,57 @@ private enum class AppTab(
     val label: String,
     val icon: ImageVector
 ) {
-    DASHBOARD("Dashboard", Icons.Default.Dashboard),
-    PROFILES("Schedules", Icons.Default.Schedule),
+    DASHBOARD("Home", Icons.Default.Dashboard),
+    DIALER("Dialer", Icons.Default.Dialpad),
+    PROFILES("Profiles", Icons.Default.Schedule),
     BLACKLIST("Blacklist", Icons.Default.Block),
-    VOICE_NOTES("Voice Notes", Icons.Default.Mic),
-    VOICEMAIL("Voicemail", Icons.Default.Voicemail)
+    VOICE_NOTES("Notes", Icons.Default.Mic),
+    VOICEMAIL("Inbox", Icons.Default.Voicemail)
 }
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: CallManagerViewModel by viewModels()
+    private var openDialerSignal = mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
             VinodBalaCallManagerTheme {
-                CallManagerRoot(viewModel = viewModel)
+                CallManagerRoot(
+                    viewModel = viewModel,
+                    openDialerSignal = openDialerSignal.value
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action == Intent.ACTION_DIAL || action == Intent.ACTION_CALL_BUTTON) {
+            val number = intent.data?.schemeSpecificPart.orEmpty()
+            if (number.isNotBlank()) {
+                viewModel.setDialerNumber(number)
+            }
+            openDialerSignal.value += 1
         }
     }
 }
 
 @Composable
-private fun CallManagerRoot(viewModel: CallManagerViewModel) {
+private fun CallManagerRoot(
+    viewModel: CallManagerViewModel,
+    openDialerSignal: Int
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -100,6 +132,12 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
 
     var currentTab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var showGuideDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openDialerSignal) {
+        if (openDialerSignal > 0) {
+            currentTab = AppTab.DIALER
+        }
+    }
 
     val roleOrSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -163,7 +201,14 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                                 Icon(tab.icon, contentDescription = tab.label)
                             }
                         },
-                        label = { Text(tab.label) }
+                        label = {
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
             }
@@ -178,7 +223,15 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     shape = RoundedCornerShape(0.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            context.startActivity(
+                                Intent(context, InCallActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                            )
+                        }
                 ) {
                     Row(
                         modifier = Modifier
@@ -194,11 +247,11 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = uiState.activeCallBanner.statusText,
+                                text = "${uiState.activeCallBanner.statusText} (Tap for Call Screen)",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        if (!uiState.activeCallBanner.isScreeningVoicemail) {
+                        if (uiState.activeCallBanner.isIncomingRinging && !uiState.activeCallBanner.isScreeningVoicemail) {
                             Button(
                                 onClick = { CallManagerInCallService.answerActiveCallIfRinging() }
                             ) {
@@ -232,6 +285,11 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                             PermissionAndRoleHelper.createDefaultDialerRoleIntent(context)
                                 ?.let { roleOrSettingsLauncher.launch(it) }
                         },
+                        onOpenDefaultAppsSettings = {
+                            roleOrSettingsLauncher.launch(
+                                PermissionAndRoleHelper.createDefaultAppsSettingsIntent()
+                            )
+                        },
                         onRequestRuntimePermissions = {
                             permissionsLauncher.launch(PermissionAndRoleHelper.requiredRuntimePermissions())
                         },
@@ -248,6 +306,23 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                         onOpenVoicemailInbox = { currentTab = AppTab.VOICEMAIL },
                         onSimulateCall = viewModel::simulateIncomingCall,
                         onClearLogs = viewModel::clearLogs
+                    )
+
+                    AppTab.DIALER -> DialerScreen(
+                        uiState = uiState,
+                        onNumberChange = viewModel::setDialerNumber,
+                        onAppendChar = viewModel::appendDialerChar,
+                        onBackspace = viewModel::backspaceDialerChar,
+                        onPlaceCall = viewModel::placeOutgoingCall,
+                        onRequestDialerRole = {
+                            PermissionAndRoleHelper.createDefaultDialerRoleIntent(context)
+                                ?.let { roleOrSettingsLauncher.launch(it) }
+                        },
+                        onOpenDefaultAppsSettings = {
+                            roleOrSettingsLauncher.launch(
+                                PermissionAndRoleHelper.createDefaultAppsSettingsIntent()
+                            )
+                        }
                     )
 
                     AppTab.PROFILES -> ProfilesScreen(
@@ -275,7 +350,8 @@ private fun CallManagerRoot(viewModel: CallManagerViewModel) {
                         onTogglePlay = viewModel::togglePlayAudio,
                         onRename = viewModel::renameVoiceNote,
                         onClearAudio = viewModel::clearVoiceNoteAudio,
-                        onAddSlot = viewModel::addNewVoiceNoteSlot
+                        onAddSlot = viewModel::addNewVoiceNoteSlot,
+                        onToggleSpeakerAssist = viewModel::setSpeakerAssistForVoiceNotes
                     )
 
                     AppTab.VOICEMAIL -> VoicemailInboxScreen(

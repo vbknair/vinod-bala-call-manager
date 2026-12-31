@@ -57,7 +57,8 @@ fun VoiceNotesScreen(
     onTogglePlay: (String) -> Unit,
     onRename: (VoiceNoteEntity, String) -> Unit,
     onClearAudio: (VoiceNoteEntity) -> Unit,
-    onAddSlot: () -> Unit
+    onAddSlot: () -> Unit,
+    onToggleSpeakerAssist: (Boolean) -> Unit
 ) {
     var renameTarget by remember { mutableStateOf<VoiceNoteEntity?>(null) }
 
@@ -96,6 +97,36 @@ fun VoiceNotesScreen(
                             Text("Slot")
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            Card(shape = RoundedCornerShape(14.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "One UI Speaker-Assist Playback",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Routes Voice Note playback via speakerphone during screened calls so callers hear your prompt even when One UI blocks direct modem audio injection.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    androidx.compose.material3.Switch(
+                        checked = uiState.prefs.speakerAssistForVoiceNotes,
+                        onCheckedChange = onToggleSpeakerAssist
+                    )
                 }
             }
         }

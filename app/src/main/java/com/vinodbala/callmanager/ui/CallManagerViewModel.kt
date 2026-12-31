@@ -1,6 +1,11 @@
 package com.vinodbala.callmanager.ui
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.telecom.TelecomManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vinodbala.callmanager.CallManagerApp
@@ -9,7 +14,6 @@ import com.vinodbala.callmanager.audio.BusyToneHelper
 import com.vinodbala.callmanager.audio.PlaybackUiState
 import com.vinodbala.callmanager.audio.RecordingUiState
 import com.vinodbala.callmanager.audio.VoiceNoteRecorder
-import com.vinodbala.callmanager.data.contacts.PhoneNumberNormalizer
 import com.vinodbala.callmanager.data.db.AppDatabase
 import com.vinodbala.callmanager.data.db.BlacklistRuleEntity
 import com.vinodbala.callmanager.data.db.GroupMemberEntity
@@ -29,8 +33,8 @@ import com.vinodbala.callmanager.model.DayMask
 import com.vinodbala.callmanager.model.DeviceContact
 import com.vinodbala.callmanager.model.DeviceContactGroup
 import com.vinodbala.callmanager.model.ProfileType
+import com.vinodbala.callmanager.model.RecentCallEntry
 import com.vinodbala.callmanager.model.ScreeningDecision
-import com.vinodbala.callmanager.model.UnknownCallerAction
 import com.vinodbala.callmanager.service.ActiveCallBannerState
 import com.vinodbala.callmanager.service.CallManagerInCallService
 import com.vinodbala.callmanager.util.CapabilityStatus
@@ -60,6 +64,8 @@ data class MainUiState(
     val voiceNotes: List<VoiceNoteEntity> = emptyList(),
     val voicemails: List<VoicemailEntity> = emptyList(),
     val recentLogs: List<ScreeningLogEntity> = emptyList(),
+    val recentCalls: List<RecentCallEntry> = emptyList(),
+    val dialerNumber: String = "",
     val contactsSnapshot: ContactsSnapshot = ContactsSnapshot(
         status = ContactsLoadStatus.PERMISSION_MISSING,
         groups = emptyList(),
@@ -70,6 +76,8 @@ data class MainUiState(
         hasCallScreeningRole = false,
         hasDefaultDialerRole = false,
         hasReadContacts = false,
+        hasCallPhone = false,
+        hasReadCallLog = false,
         hasRecordAudio = false,
         hasReadPhoneState = false,
         hasAnswerPhoneCalls = false,
@@ -106,6 +114,8 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
             diagnosticMessage = "Loading contacts..."
         )
     )
+    private val recentCallsFlow = MutableStateFlow<List<RecentCallEntry>>(emptyList())
+    private val dialerNumberFlow = MutableStateFlow("")
     private val capabilitiesFlow = MutableStateFlow(PermissionAndRoleHelper.inspect(application))
     private val timeTickFlow = MutableStateFlow(ZonedDateTime.now())
     private val simulationSummaryFlow = MutableStateFlow<String?>(null)
@@ -133,6 +143,11 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
         val activeCall: ActiveCallBannerState,
         val simSummary: String?,
         val statusMsg: String?
+    )
+
+    private data class DialerBundle(
+        val recentCalls: List<RecentCallEntry>,
+        val dialerNumber: String
     )
 
     private val coreDbFlow = combine(
@@ -165,11 +180,19 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
         AudioAndUiBundle(recording, playback, activeCall, simSummary, statusMsg)
     }
 
+    private val dialerFlow = combine(
+        recentCallsFlow,
+        dialerNumberFlow
+    ) { recents, number ->
+        DialerBundle(recents, number)
+    }
+
     val uiState: StateFlow<MainUiState> = combine(
         coreDbFlow,
         auxiliaryFlow,
-        audioUiFlow
-    ) { core, aux, audio ->
+        audioUiFlow,
+        dialerFlow
+    ) { core, aux, audio, dialer ->
         val resolved = ProfileScheduleResolver.resolve(core.prefs, core.profiles, aux.now)
         MainUiState(
             prefs = core.prefs,
@@ -180,6 +203,8 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
             voiceNotes = core.voiceNotes,
             voicemails = aux.voicemails,
             recentLogs = aux.logs,
+            recentCalls = dialer.recentCalls,
+            dialerNumber = dialer.dialerNumber,
             contactsSnapshot = aux.contacts,
             capabilities = aux.capabilities,
             recordingState = audio.recording,
@@ -211,7 +236,56 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
         capabilitiesFlow.value = PermissionAndRoleHelper.inspect(app)
         viewModelScope.launch {
             contactsFlow.value = container.contactsRepository.loadContactsSnapshot()
+            recentCallsFlow.value = container.contactsRepository.loadRecentCallLog()
         }
+    }
+
+    fun setDialerNumber(number: String) {
+        dialerNumberFlow.value = number
+    }
+
+    fun appendDialerChar(ch: Char) {
+        dialerNumberFlow.value = dialerNumberFlow.value + ch
+    }
+
+    fun backspaceDialerChar() {
+        val current = dialerNumberFlow.value
+        if (current.isNotEmpty()) {
+            dialerNumberFlow.value = current.dropLast(1)
+        }
+    }
+
+    fun placeOutgoingCall(rawNumber: String) {
+        val trimmed = rawNumber.trim()
+        if (trimmed.isEmpty()) {
+            statusMessageFlow.value = "Enter a phone number to call."
+            return
+        }
+        val cap = PermissionAndRoleHelper.inspect(app)
+        if (!cap.hasCallPhone) {
+            statusMessageFlow.value = "Grant Phone / Call permission on Dashboard to place outgoing calls."
+            return
+        }
+        val uri = Uri.fromParts("tel", trimmed, null)
+        try {
+            val telecomManager = app.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            if (telecomManager != null && cap.hasCallPhone) {
+                telecomManager.placeCall(uri, Bundle())
+            } else {
+                val intent = Intent(Intent.ACTION_CALL, uri).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                app.startActivity(intent)
+            }
+        } catch (e: SecurityException) {
+            statusMessageFlow.value = "Call permission denied: ${e.message}"
+        } catch (e: Exception) {
+            statusMessageFlow.value = "Could not place call: ${e.message}"
+        }
+    }
+
+    fun setSpeakerAssistForVoiceNotes(enabled: Boolean) {
+        container.preferences.setSpeakerAssistForVoiceNotes(enabled)
     }
 
     fun clearStatusBanner() {
@@ -469,7 +543,6 @@ class CallManagerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             val file = container.voicemailStorage.createNewVoicemailFile(now)
-            // Copy an existing recorded voice note if available, else write a small valid placeholder file
             val existingRecorded = uiState.value.voiceNotes.firstOrNull { !it.filePath.isNullOrBlank() }?.filePath
             if (existingRecorded != null && File(existingRecorded).exists()) {
                 File(existingRecorded).copyTo(file, overwrite = true)
